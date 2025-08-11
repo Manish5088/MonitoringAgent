@@ -1,0 +1,183 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: monitoring-agent
+  labels:
+    app: monitoring-agent
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: monitoring-agent
+  template:
+    metadata:
+      labels:
+        app: monitoring-agent
+    spec:
+      containers:
+      - name: monitoring-agent
+        image: monitoring-agent:latest
+        ports:
+        - containerPort: 8000
+          name: http
+        env:
+        - name: CONFIG_PATH
+          value: "/app/config.yaml"
+        - name: MONITORING_AGENT_LOG_LEVEL
+          value: "INFO"
+        - name: MONITORING_AGENT_UI_SERVER_HOST
+          value: "0.0.0.0"
+        - name: MONITORING_AGENT_UI_SERVER_PORT
+          value: "8000"
+        volumeMounts:
+        - name: config
+          mountPath: /app/config.yaml
+          subPath: config.yaml
+        - name: ssh-keys
+          mountPath: /app/ssh-keys
+          readOnly: true
+        - name: data
+          mountPath: /app/data
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "250m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 5
+          periodSeconds: 5
+      volumes:
+      - name: config
+        configMap:
+          name: monitoring-agent-config
+      - name: ssh-keys
+        secret:
+          secretName: monitoring-agent-ssh-keys
+      - name: data
+        persistentVolumeClaim:
+          claimName: monitoring-agent-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: monitoring-agent-service
+  labels:
+    app: monitoring-agent
+spec:
+  type: ClusterIP
+  ports:
+  - port: 80
+    targetPort: 8000
+    protocol: TCP
+    name: http
+  selector:
+    app: monitoring-agent
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: monitoring-agent-config
+data:
+  config.yaml: |
+    # Monitoring Agent Configuration
+    agent_name: "k8s-monitoring-agent"
+    log_level: "INFO"
+    data_dir: "/app/data"
+    
+    # LLM configuration
+    llm_config:
+      provider: "ollama"
+      model: "llama2"
+      temperature: 0.1
+      max_tokens: 1000
+      timeout: 30
+    
+    # Vector store configuration
+    vector_store:
+      provider: "qdrant"
+      host: "qdrant-service"
+      port: 6333
+      collection_name: "monitoring_memory"
+      embedding_model: "sentence-transformers/all-MiniLM-L6-v2"
+      dimension: 384
+    
+    # Database configuration
+    database:
+      url: "sqlite:///./monitoring_agent.db"
+      echo: false
+      pool_size: 10
+      max_overflow: 20
+    
+    # UI server configuration
+    ui_server:
+      host: "0.0.0.0"
+      port: 8000
+      debug: false
+      cors_origins: ["*"]
+      secret_key: "your-secret-key-change-in-production"
+    
+    # Monitoring settings
+    check_interval: 5
+    max_concurrent_connections: 10
+    alert_threshold: 100
+    
+    # Security settings
+    require_approval: true
+    max_auto_actions: 5
+    audit_log_retention_days: 90
+    
+    # Learning and adaptation settings
+    enable_learning: true
+    memory_size: 10000
+    similarity_threshold: 0.8
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: monitoring-agent-ssh-keys
+type: Opaque
+data:
+  # Base64 encoded SSH private key
+  # echo -n "your-ssh-private-key-content" | base64
+  id_rsa: "LS0tLS1CRUdJTiBPUEVOU1NIIFBSSVZBVEUgS0VZLS0tLS0K..."
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: monitoring-agent-data
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: monitoring-agent-ingress
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+spec:
+  rules:
+  - host: monitoring-agent.local
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: monitoring-agent-service
+            port:
+              number: 80 

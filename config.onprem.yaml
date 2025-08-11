@@ -1,0 +1,213 @@
+# On-Premise Monitoring Agent Configuration
+# Optimized for VM deployment with minimal external dependencies
+
+# Core agent settings
+agent_name: "onprem-monitoring-agent"
+log_level: "INFO"
+data_dir: "/opt/monitoring-agent/data"
+
+# Log sources to monitor (update with your server details)
+log_sources:
+  - name: "web-server-logs"
+    server: "web-server-01"
+    log_path: "/var/log/nginx/access.log"
+    ssh_config:
+      hostname: "192.168.1.100"  # Update with your server IP
+      port: 22
+      username: "monitor"        # Update with your SSH user
+      key_path: "/opt/monitoring-agent/ssh-keys/id_rsa"
+      timeout: 30
+      retry_attempts: 3
+    enabled: true
+    tail_options: "-F"
+    buffer_size: 1024
+
+  - name: "application-logs"
+    server: "app-server-01"
+    log_path: "/var/log/app/application.log"
+    ssh_config:
+      hostname: "192.168.1.101"  # Update with your server IP
+      port: 22
+      username: "monitor"        # Update with your SSH user
+      key_path: "/opt/monitoring-agent/ssh-keys/id_rsa"
+      timeout: 30
+      retry_attempts: 3
+    enabled: true
+    tail_options: "-F"
+    buffer_size: 1024
+
+  - name: "system-logs"
+    server: "system-server-01"
+    log_path: "/var/log/syslog"
+    ssh_config:
+      hostname: "192.168.1.102"  # Update with your server IP
+      port: 22
+      username: "monitor"        # Update with your SSH user
+      key_path: "/opt/monitoring-agent/ssh-keys/id_rsa"
+      timeout: 30
+      retry_attempts: 3
+    enabled: true
+    tail_options: "-F"
+    buffer_size: 1024
+
+# LLM configuration - On-premise options
+llm_config:
+  # Option 1: Local Ollama (recommended for on-premise)
+  provider: "ollama"
+  model: "llama2"     # or "mistral", "codellama", etc.
+  api_key: null
+  base_url: null
+  temperature: 0.1
+  max_tokens: 1000
+  timeout: 30
+  
+  # Option 2: OpenAI (if you have internet access)
+  # provider: "openai"
+  # model: "gpt-3.5-turbo"
+  # api_key: "your-openai-api-key"
+  # base_url: "https://api.openai.com/v1"
+  # temperature: 0.1
+  # max_tokens: 1000
+  # timeout: 30
+
+# Vector store configuration - On-premise options
+vector_store:
+  # Option 1: Local Qdrant (recommended)
+  provider: "qdrant"
+  host: "localhost"
+  port: 6333
+  collection_name: "monitoring_memory"
+  embedding_model: "sentence-transformers/all-MiniLM-L6-v2"
+  dimension: 384
+  
+  # Option 2: SQLite-based (fallback, no external dependencies)
+  # provider: "sqlite"
+  # host: "localhost"
+  # port: 0
+  # collection_name: "monitoring_memory"
+  # embedding_model: "sentence-transformers/all-MiniLM-L6-v2"
+  # dimension: 384
+
+# Database configuration - SQLite for on-premise
+database:
+  url: "sqlite:////opt/monitoring-agent/data/monitoring_agent.db"
+  echo: false
+  pool_size: 10
+  max_overflow: 20
+
+# UI server configuration
+ui_server:
+  host: "0.0.0.0"     # Listen on all interfaces
+  port: 8000          # Web UI port
+  debug: false        # Set to true for development
+  cors_origins: ["*"] # Configure appropriately for production
+  secret_key: "change-this-secret-key-in-production"
+
+# Monitoring settings
+check_interval: 5     # Check interval in seconds
+max_concurrent_connections: 10  # Maximum concurrent SSH connections
+alert_threshold: 100  # Maximum alerts per minute
+
+# Security settings
+require_approval: true        # Require human approval for actions
+max_auto_actions: 5          # Maximum auto-executed actions per hour
+audit_log_retention_days: 90  # Audit log retention period
+
+# Learning and adaptation settings
+enable_learning: true         # Enable AI learning
+memory_size: 10000           # Maximum memory entries
+similarity_threshold: 0.8    # Similarity threshold for pattern matching
+
+# On-premise specific rules
+rules:
+  # Disk usage monitoring
+  - id: "disk_cleanup"
+    name: "Disk Usage Cleanup"
+    description: "Clean /tmp when disk usage is high"
+    rule_type: "metric"
+    status: "active"
+    conditions:
+      disk_usage:
+        operator: ">"
+        threshold: 80
+    actions:
+      - type: "command"
+        name: "Clean /tmp directory"
+        description: "Remove old files from /tmp"
+        command: "find /tmp -type f -mtime +7 -delete"
+        parameters: {}
+        timeout: 30
+        approval_required: true
+    approval_required: true
+    priority: 7
+    tags: ["disk", "cleanup", "maintenance"]
+
+  # Error log monitoring
+  - id: "error_alert"
+    name: "Error Log Alert"
+    description: "Alert on error log entries"
+    rule_type: "keyword"
+    status: "active"
+    pattern: "ERROR"
+    actions:
+      - type: "alert"
+        name: "Error Alert"
+        description: "Send alert for error log entry"
+        parameters:
+          level: "warning"
+          message: "Error detected in logs"
+        approval_required: false
+    approval_required: false
+    priority: 8
+    tags: ["error", "alert", "monitoring"]
+
+  # Connection timeout detection
+  - id: "connection_timeout"
+    name: "Connection Timeout Detection"
+    description: "Detect connection timeout errors"
+    rule_type: "regex"
+    status: "active"
+    pattern: "connection.*timeout|timeout.*connection"
+    actions:
+      - type: "webhook"
+        name: "Connection Timeout Webhook"
+        description: "Send webhook notification for connection timeout"
+        parameters:
+          url: "http://localhost:8000/api/webhook"  # Internal webhook endpoint
+          method: "POST"
+          data:
+            event: "connection_timeout"
+            severity: "warning"
+        approval_required: false
+    approval_required: false
+    priority: 6
+    tags: ["connection", "timeout", "network"]
+
+  # Memory usage monitoring
+  - id: "memory_alert"
+    name: "Memory Usage Alert"
+    description: "Alert when memory usage is high"
+    rule_type: "metric"
+    status: "active"
+    conditions:
+      memory_usage:
+        operator: ">"
+        threshold: 90
+    actions:
+      - type: "command"
+        name: "Check memory usage"
+        description: "Check what's using memory"
+        command: "ps aux --sort=-%mem | head -10"
+        parameters: {}
+        timeout: 30
+        approval_required: false
+    approval_required: false
+    priority: 6
+    tags: ["memory", "system", "monitoring"]
+
+# Environment-specific overrides for on-premise deployment
+# These can be set via environment variables:
+# MONITORING_AGENT_LOG_LEVEL=DEBUG
+# MONITORING_AGENT_UI_SERVER_PORT=8080
+# MONITORING_AGENT_LLM_CONFIG_PROVIDER=ollama
+# MONITORING_AGENT_LLM_CONFIG_MODEL=llama2 

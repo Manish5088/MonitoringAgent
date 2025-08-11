@@ -1,0 +1,170 @@
+# Real-Time Monitoring Agent Configuration
+# Copy this file to config.yaml and modify as needed
+
+# Core agent settings
+agent_name: "production-monitoring-agent"
+log_level: "INFO"
+data_dir: "./data"
+
+# Log sources to monitor
+log_sources:
+  - name: "web-server-logs"
+    server: "web-server-01"
+    log_path: "/var/log/nginx/access.log"
+    ssh_config:
+      hostname: "192.168.1.100"
+      port: 22
+      username: "monitor"
+      key_path: "/path/to/ssh/private_key"
+      timeout: 30
+      retry_attempts: 3
+    enabled: true
+    tail_options: "-F"
+    buffer_size: 1024
+
+  - name: "application-logs"
+    server: "app-server-01"
+    log_path: "/var/log/app/application.log"
+    ssh_config:
+      hostname: "192.168.1.101"
+      port: 22
+      username: "monitor"
+      key_path: "/path/to/ssh/private_key"
+      timeout: 30
+      retry_attempts: 3
+    enabled: true
+    tail_options: "-F"
+    buffer_size: 1024
+
+  - name: "system-logs"
+    server: "system-server-01"
+    log_path: "/var/log/syslog"
+    ssh_config:
+      hostname: "192.168.1.102"
+      port: 22
+      username: "monitor"
+      key_path: "/path/to/ssh/private_key"
+      timeout: 30
+      retry_attempts: 3
+    enabled: true
+    tail_options: "-F"
+    buffer_size: 1024
+
+# LLM configuration for AI analysis
+llm_config:
+  provider: "ollama"  # Options: ollama, openai
+  model: "llama2"     # Model name
+  api_key: null       # Required for OpenAI
+  base_url: null      # Custom base URL for OpenAI
+  temperature: 0.1    # Creativity level (0.0-1.0)
+  max_tokens: 1000    # Maximum tokens per response
+  timeout: 30         # Request timeout in seconds
+
+# Vector store configuration for memory and embeddings
+vector_store:
+  provider: "qdrant"  # Vector database provider
+  host: "localhost"   # Vector store host
+  port: 6333          # Vector store port
+  collection_name: "monitoring_memory"  # Collection name
+  embedding_model: "sentence-transformers/all-MiniLM-L6-v2"  # Embedding model
+  dimension: 384      # Embedding dimension
+
+# Database configuration
+database:
+  url: "sqlite:///./monitoring_agent.db"  # Database URL
+  echo: false         # SQL echo for debugging
+  pool_size: 10       # Connection pool size
+  max_overflow: 20    # Maximum overflow connections
+
+# UI server configuration
+ui_server:
+  host: "0.0.0.0"     # Server host
+  port: 8000          # Server port
+  debug: false        # Debug mode
+  cors_origins: ["*"] # CORS origins
+  secret_key: "your-secret-key-change-in-production"  # Secret key for sessions
+
+# Monitoring settings
+check_interval: 5     # Check interval in seconds
+max_concurrent_connections: 10  # Maximum concurrent SSH connections
+alert_threshold: 100  # Maximum alerts per minute
+
+# Security settings
+require_approval: true        # Require human approval for actions
+max_auto_actions: 5          # Maximum auto-executed actions per hour
+audit_log_retention_days: 90  # Audit log retention period
+
+# Learning and adaptation settings
+enable_learning: true         # Enable AI learning
+memory_size: 10000           # Maximum memory entries
+similarity_threshold: 0.8    # Similarity threshold for pattern matching
+
+# Example rules (these will be loaded automatically)
+# You can also create rules via the API
+rules:
+  - id: "disk_cleanup"
+    name: "Disk Usage Cleanup"
+    description: "Clean /tmp when disk usage is high"
+    rule_type: "metric"
+    status: "active"
+    conditions:
+      disk_usage:
+        operator: ">"
+        threshold: 80
+    actions:
+      - type: "command"
+        name: "Clean /tmp directory"
+        description: "Remove old files from /tmp"
+        command: "find /tmp -type f -mtime +7 -delete"
+        parameters: {}
+        timeout: 30
+        approval_required: true
+    approval_required: true
+    priority: 7
+    tags: ["disk", "cleanup", "maintenance"]
+
+  - id: "error_alert"
+    name: "Error Log Alert"
+    description: "Alert on error log entries"
+    rule_type: "keyword"
+    status: "active"
+    pattern: "ERROR"
+    actions:
+      - type: "alert"
+        name: "Error Alert"
+        description: "Send alert for error log entry"
+        parameters:
+          level: "warning"
+          message: "Error detected in logs"
+        approval_required: false
+    approval_required: false
+    priority: 8
+    tags: ["error", "alert", "monitoring"]
+
+  - id: "connection_timeout"
+    name: "Connection Timeout Detection"
+    description: "Detect connection timeout errors"
+    rule_type: "regex"
+    status: "active"
+    pattern: "connection.*timeout|timeout.*connection"
+    actions:
+      - type: "webhook"
+        name: "Connection Timeout Webhook"
+        description: "Send webhook notification for connection timeout"
+        parameters:
+          url: "https://webhook.site/your-webhook-url"
+          method: "POST"
+          data:
+            event: "connection_timeout"
+            severity: "warning"
+        approval_required: false
+    approval_required: false
+    priority: 6
+    tags: ["connection", "timeout", "network"]
+
+# Environment-specific overrides
+# You can use environment variables to override these settings:
+# MONITORING_AGENT_LOG_LEVEL=DEBUG
+# MONITORING_AGENT_UI_SERVER_PORT=8080
+# MONITORING_AGENT_LLM_CONFIG_PROVIDER=openai
+# MONITORING_AGENT_LLM_CONFIG_API_KEY=your-openai-api-key 
